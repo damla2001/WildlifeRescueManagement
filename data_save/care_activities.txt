@@ -1,0 +1,1 @@
+1|1|Health Assessment|30|540|720|Animal Care|Treatment Room|digital thermometer||0

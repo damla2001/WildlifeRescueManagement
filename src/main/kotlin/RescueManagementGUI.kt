@@ -306,6 +306,17 @@ class RescueManagementGUI : JFrame() {
                 showMessage("Animal not found. Please register the animal first.")
                 return@addActionListener
             }
+            // Save the validated resource matching requirements
+            DataStorage.saveMatchingRequirements(
+                listOf(
+                    animalIdField.text,
+                    enclosureTypeField.text,
+                    minimumSpaceField.text,
+                    equipmentField.text,
+                    qualificationsField.text
+                )
+            )
+
             // Find suitable resource combinations using the Scala algorithm
             val results = service.findMatches(
                 animal,
@@ -349,10 +360,40 @@ class RescueManagementGUI : JFrame() {
         // Clear resource requirements and previous results
         clear.addActionListener {
             listOf(
-                animalIdField, enclosureTypeField, minimumSpaceField, equipmentField, qualificationsField
+                animalIdField,
+                enclosureTypeField,
+                minimumSpaceField,
+                equipmentField,
+                qualificationsField
             ).forEach { it.text = "" }
 
             model.rowCount = 0
+
+            // Remove saved resource matching requirements
+            DataStorage.clearMatchingRequirements()
+        }
+        // Restore the last saved resource matching requirements
+        val savedRequirements = DataStorage.loadMatchingRequirements()
+
+        if (savedRequirements.size == 5) {
+
+            val savedAnimalId = savedRequirements[0].toIntOrNull()
+
+            // Check that the saved animal still exists
+            if (animalAdmissionManager.getRegisteredAnimals()
+                    .any { it.id == savedAnimalId }) {
+
+                animalIdField.text = savedRequirements[0]
+                enclosureTypeField.text = savedRequirements[1]
+                minimumSpaceField.text = savedRequirements[2]
+                equipmentField.text = savedRequirements[3]
+                qualificationsField.text = savedRequirements[4]
+
+                // Generate matching results using current resources
+                SwingUtilities.invokeLater {
+                    find.doClick()
+                }
+            }
         }
 
         return panel
@@ -1222,7 +1263,8 @@ class RescueManagementGUI : JFrame() {
 
         val panel = JPanel(BorderLayout(10, 10))
         val service = CarePlanService()
-        val activities = mutableListOf<CareActivity>()
+        // Load previously saved care activities
+        val activities = DataStorage.loadCareActivities()
 
         // Activity input fields
         val activityIdField = JTextField()
@@ -1260,6 +1302,20 @@ class RescueManagementGUI : JFrame() {
         val activityModel = newTableModel(
             "Activity ID", "Animal ID", "Activity", "Duration", "Earliest Start", "Latest Finish"
         )
+
+        // Display previously saved care activities
+        activities.forEach { activity ->
+            activityModel.addRow(
+                arrayOf<Any>(
+                    activity.id(),
+                    activity.animalId(),
+                    activity.name(),
+                    activity.duration(),
+                    formatTime(activity.earliestStart()),
+                    formatTime(activity.latestFinish())
+                )
+            )
+        }
 
         val activityTable = JTable(activityModel)
 
@@ -1526,7 +1582,12 @@ class RescueManagementGUI : JFrame() {
                         "Unscheduled activities: ${unscheduled.size}"
             )
         }
-
+        // Automatically generate a care plan from saved activities
+        if (activities.isNotEmpty()) {
+            SwingUtilities.invokeLater {
+                generateButton.doClick()
+            }
+        }
         return panel
     }
 }

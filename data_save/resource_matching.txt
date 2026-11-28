@@ -1,0 +1,7 @@
+#Resource matching requirements
+#Sat Nov 28 22:03:59 GMT 2026
+field0=1
+field1=Clinical
+field2=10
+field3=Veterinary First Aid Kit
+field4=Animal Care
