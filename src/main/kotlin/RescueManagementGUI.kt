@@ -1,4 +1,3 @@
-
 package org.example
 
 import java.awt.BorderLayout
@@ -9,6 +8,8 @@ import java.time.format.DateTimeParseException
 import java.time.format.ResolverStyle
 import javax.swing.*
 import javax.swing.table.DefaultTableModel
+import scala.jdk.javaapi.CollectionConverters
+
 
 class RescueManagementGUI : JFrame() {
 
@@ -49,37 +50,34 @@ class RescueManagementGUI : JFrame() {
             arrayOf(*columns), 0
         ) {
             override fun isCellEditable(
-                row: Int,
-                column: Int
+                row: Int, column: Int
             ): Boolean = false
         }
     }
 
     private val caseTableModel = newTableModel(
-        "Case Reference", "Date", "Location",
-        "Species", "Animals", "Condition", "Status"
+        "Case Reference", "Date", "Location", "Species", "Animals", "Condition", "Status"
     )
 
     private val caseTable = JTable(caseTableModel)
 
     private val facilityTableModel = newTableModel(
-        "ID", "Name", "Location", "Capacity",
-        "Suitable Species", "Available Facilities",
-        "Available"
+        "ID", "Name", "Location", "Capacity", "Suitable Species", "Available Facilities", "Available",
+
+        // Display enclosure details for resource matching
+        "Enclosure Type", "Physical Space (m²)"
     )
 
     private val facilityTable = JTable(facilityTableModel)
 
     private val equipmentTableModel = newTableModel(
-        "Equipment ID", "Equipment Type",
-        "Quantity", "Location", "Available"
+        "Equipment ID", "Equipment Type", "Quantity", "Location", "Available"
     )
 
     private val equipmentTable = JTable(equipmentTableModel)
 
     private val staffTableModel = newTableModel(
-        "Staff ID", "Name", "Role",
-        "Qualifications", "Available"
+        "Staff ID", "Name", "Role", "Qualifications", "Available", "Start Time", "End Time"
     )
 
     private val staffTable = JTable(staffTableModel)
@@ -145,15 +143,16 @@ class RescueManagementGUI : JFrame() {
         tabs.addTab("Facilities", createFacilityPanel())
         tabs.addTab("Equipment", createEquipmentPanel())
         tabs.addTab("Staff", createStaffPanel())
+        // Provide access to the resource matching interface
+        tabs.addTab("Resource Matching", createResourceMatchingPanel())
         tabs.addTab("Care Plans", createCarePlansPanel())
 
         layout = BorderLayout()
         add(tabs, BorderLayout.CENTER)
     }
 
-    // =====================================
+
     // COMMON HELPERS
-    // =====================================
 
     private fun showMessage(message: String) {
         JOptionPane.showMessageDialog(this, message)
@@ -161,17 +160,12 @@ class RescueManagementGUI : JFrame() {
 
     private fun confirmDeletion(message: String): Boolean {
         return JOptionPane.showConfirmDialog(
-            this,
-            message,
-            "Confirm Deletion",
-            JOptionPane.YES_NO_OPTION
+            this, message, "Confirm Deletion", JOptionPane.YES_NO_OPTION
         ) == JOptionPane.YES_OPTION
     }
 
     private fun addField(
-        panel: JPanel,
-        label: String,
-        field: JTextField
+        panel: JPanel, label: String, field: JTextField
     ) {
         panel.add(JLabel(label))
         panel.add(field)
@@ -184,9 +178,7 @@ class RescueManagementGUI : JFrame() {
     }
 
     private fun makePanel(
-        form: JPanel,
-        buttonPanel: JPanel,
-        table: JTable
+        form: JPanel, buttonPanel: JPanel, table: JTable
     ): JPanel {
         val top = JPanel(BorderLayout(10, 10))
         top.add(form, BorderLayout.CENTER)
@@ -204,16 +196,43 @@ class RescueManagementGUI : JFrame() {
     }
 
     private fun commaList(text: String): List<String> {
-        return text.split(",")
-            .map { it.trim() }
-            .filter { it.isNotEmpty() }
+        return text.split(",").map { it.trim() }.filter { it.isNotEmpty() }
+    }
+
+    // Convert HH:mm format into minutes from midnight
+    private fun parseTime(text: String): Int? {
+        val value = text.trim()
+
+        if (!value.matches(Regex("\\d{2}:\\d{2}"))) {
+            return null
+        }
+
+        val parts = value.split(":")
+        val hours = parts[0].toIntOrNull() ?: return null
+        val minutes = parts[1].toIntOrNull() ?: return null
+
+        if (hours == 24 && minutes == 0) {
+            return 1440
+        }
+
+        if (hours !in 0..23 || minutes !in 0..59) {
+            return null
+        }
+
+        return hours * 60 + minutes
+    }
+
+    // Convert minutes from midnight into HH:mm format
+    private fun formatTime(minutes: Int): String {
+        val hours = minutes / 60
+        val remainingMinutes = minutes % 60
+
+        return "%02d:%02d".format(hours, remainingMinutes)
     }
 
     private fun validDate(date: String): Boolean {
         return try {
-            val formatter = DateTimeFormatter
-                .ofPattern("uuuu-MM-dd")
-                .withResolverStyle(ResolverStyle.STRICT)
+            val formatter = DateTimeFormatter.ofPattern("uuuu-MM-dd").withResolverStyle(ResolverStyle.STRICT)
 
             LocalDate.parse(date, formatter)
             true
@@ -222,9 +241,122 @@ class RescueManagementGUI : JFrame() {
         }
     }
 
-    // =====================================
     // RESCUE CASE MANAGEMENT
-    // =====================================
+
+    // Create the interface for animal resource matching
+    private fun createResourceMatchingPanel(): JPanel {
+
+        val service = ResourceMatchingService()
+
+        // Collect animal resource requirements
+        val animalIdField = JTextField()
+        val enclosureTypeField = JTextField()
+        val minimumSpaceField = JTextField()
+        val equipmentField = JTextField()
+        val qualificationsField = JTextField()
+
+        // Organise the resource requirements form
+        val form = JPanel(GridLayout(5, 2, 10, 10))
+
+        form.border = BorderFactory.createTitledBorder(
+            "Animal Resource Requirements"
+        )
+
+        addField(form, "Animal ID:", animalIdField)
+        addField(form, "Enclosure Type:", enclosureTypeField)
+        addField(form, "Minimum Space (m²):", minimumSpaceField)
+        addField(form, "Required Equipment:", equipmentField)
+        addField(form, "Required Qualifications:", qualificationsField)
+
+        // Create buttons for matching and clearing inputs
+        val find = JButton("Find Matching Resources")
+        val clear = JButton("Clear Fields")
+
+        // Create a table to display suitable resource combinations
+        val model = newTableModel(
+            "Animal ID", "Species", "Facility ID", "Facility Name", "Staff ID", "Staff Name", "Equipment"
+        )
+
+        val table = JTable(model)
+
+        val panel = makePanel(
+            form, buttons(find, clear), table
+        )
+        // Read and validate the animal resource requirements
+        find.addActionListener {
+
+            model.rowCount = 0
+
+            val animalId = animalIdField.text.trim().toIntOrNull()
+            val enclosureType = enclosureTypeField.text.trim()
+            val minimumSpace = minimumSpaceField.text.trim().toDoubleOrNull()
+
+            val requiredEquipment = commaList(equipmentField.text)
+            val requiredQualifications = commaList(qualificationsField.text)
+
+            if (animalId == null || animalId <= 0 || enclosureType.isBlank() || minimumSpace == null || !minimumSpace.isFinite() || minimumSpace <= 0.0) {
+                showMessage("Please enter valid resource requirements.")
+                return@addActionListener
+            }
+
+            // Find the registered animal using its ID
+            val animal = animalAdmissionManager.getRegisteredAnimals().find { it.id == animalId }
+
+            if (animal == null) {
+                showMessage("Animal not found. Please register the animal first.")
+                return@addActionListener
+            }
+            // Find suitable resource combinations using the Scala algorithm
+            val results = service.findMatches(
+                animal,
+                enclosureType,
+                minimumSpace,
+                requiredEquipment,
+                requiredQualifications,
+                facilities,
+                staffList,
+                equipments
+            )
+            // Notify the user when no suitable resources are available
+            if (results.isEmpty()) {
+                showMessage("No suitable resource combinations found.")
+                return@addActionListener
+            }
+            // Display each valid resource combination in the results table
+            results.forEach { result ->
+
+                val equipmentDetails = CollectionConverters.asJava(result.equipment()).joinToString(", ") {
+                        "${it.id()} - ${it.equipmentType()}"
+                    }
+
+                model.addRow(
+                    arrayOf<Any>(
+                        animal.id,
+                        animal.species,
+                        result.facility().id(),
+                        result.facility().name(),
+                        result.staff().id(),
+                        result.staff().name(),
+                        equipmentDetails
+                    )
+                )
+            }
+
+// Inform the user about the number of matching combinations
+            showMessage("${results.size} suitable resource combinations found.")
+        }
+
+        // Clear resource requirements and previous results
+        clear.addActionListener {
+            listOf(
+                animalIdField, enclosureTypeField, minimumSpaceField, equipmentField, qualificationsField
+            ).forEach { it.text = "" }
+
+            model.rowCount = 0
+        }
+
+        return panel
+    }
 
     private fun createRescuePanel(): JPanel {
         val form = JPanel(GridLayout(10, 2, 10, 10))
@@ -249,9 +381,7 @@ class RescueManagementGUI : JFrame() {
         val clear = JButton("Clear Fields")
 
         val panel = makePanel(
-            form,
-            buttons(save, edit, delete, clear),
-            caseTable
+            form, buttons(save, edit, delete, clear), caseTable
         )
 
         caseTable.selectionModel.addListSelectionListener {
@@ -268,8 +398,7 @@ class RescueManagementGUI : JFrame() {
 
             if (cases.any {
                     it.reference.equals(
-                        record.reference,
-                        ignoreCase = true
+                        record.reference, ignoreCase = true
                     )
                 }) {
                 showMessage("Case reference already exists.")
@@ -304,8 +433,7 @@ class RescueManagementGUI : JFrame() {
                 animalAdmissionManager.registerAnimal(animal)
 
                 animalAdmissionManager.linkAnimalToRescueCase(
-                    animal.id,
-                    rescueCase.caseReference
+                    animal.id, rescueCase.caseReference
                 )
 
                 createdAnimalIds.add(animal.id)
@@ -319,9 +447,7 @@ class RescueManagementGUI : JFrame() {
             clearCaseFields()
 
             showMessage(
-                "Rescue case added successfully!\n" +
-                        "Registered Animal IDs: " +
-                        createdAnimalIds.joinToString(", ")
+                "Rescue case added successfully!\n" + "Registered Animal IDs: " + createdAnimalIds.joinToString(", ")
             )
         }
 
@@ -346,11 +472,9 @@ class RescueManagementGUI : JFrame() {
             }
 
             if (cases.withIndex().any {
-                    it.index != row &&
-                            it.value.reference.equals(
-                                record.reference,
-                                ignoreCase = true
-                            )
+                    it.index != row && it.value.reference.equals(
+                        record.reference, ignoreCase = true
+                    )
                 }) {
                 showMessage("Case reference already exists.")
                 return@addActionListener
@@ -358,9 +482,7 @@ class RescueManagementGUI : JFrame() {
 
             if (record.animalCount != existingCase.animals.size) {
                 showMessage(
-                    "Animal count cannot be changed during editing. " +
-                            "Existing animal registrations and allocations " +
-                            "must remain consistent."
+                    "Animal count cannot be changed during editing. " + "Existing animal registrations and allocations " + "must remain consistent."
                 )
                 return@addActionListener
             }
@@ -398,24 +520,17 @@ class RescueManagementGUI : JFrame() {
             val row = caseTable.convertRowIndexToModel(selected)
             val rescueCase = rescueCases[row]
 
-            val allocatedIds = animalAdmissionManager
-                .getAllocations()
-                .filter { it.active }
-                .map { it.animal.id }
-                .toSet()
+            val allocatedIds = animalAdmissionManager.getAllocations().filter { it.active }.map { it.animal.id }.toSet()
 
             if (rescueCase.animals.any { it.id in allocatedIds }) {
                 showMessage(
-                    "Cannot delete a case containing animals " +
-                            "with active allocations. Cancel them first."
+                    "Cannot delete a case containing animals " + "with active allocations. Cancel them first."
                 )
                 return@addActionListener
             }
 
             showMessage(
-                "Deleting a rescue case is disabled until " +
-                        "animal registration cleanup is implemented. " +
-                        "This prevents orphaned animal records."
+                "Deleting a rescue case is disabled until " + "animal registration cleanup is implemented. " + "This prevents orphaned animal records."
             )
         }
 
@@ -438,20 +553,9 @@ class RescueManagementGUI : JFrame() {
         val status = statusField.text.trim()
         val notes = notesField.text.trim()
 
-        if (
-            reference.isBlank() ||
-            location.isBlank() ||
-            species.isBlank() ||
-            count == null ||
-            count <= 0 ||
-            condition.isBlank() ||
-            assessment.isBlank() ||
-            care.isBlank() ||
-            status.isBlank()
-        ) {
+        if (reference.isBlank() || location.isBlank() || species.isBlank() || count == null || count <= 0 || condition.isBlank() || assessment.isBlank() || care.isBlank() || status.isBlank()) {
             showMessage(
-                "Please enter valid required information. " +
-                        "Number of animals must be greater than zero."
+                "Please enter valid required information. " + "Number of animals must be greater than zero."
             )
             return null
         }
@@ -464,16 +568,7 @@ class RescueManagementGUI : JFrame() {
         }
 
         return CaseRecord(
-            reference,
-            date,
-            location,
-            species,
-            count,
-            condition,
-            assessment,
-            care,
-            status,
-            notes
+            reference, date, location, species, count, condition, assessment, care, status, notes
         )
     }
 
@@ -525,9 +620,7 @@ class RescueManagementGUI : JFrame() {
         caseTable.clearSelection()
     }
 
-    // =====================================
     // FACILITY MANAGEMENT
-    // =====================================
 
     private fun createFacilityPanel(): JPanel {
         val idField = JTextField()
@@ -536,19 +629,24 @@ class RescueManagementGUI : JFrame() {
         val capacityField = JTextField()
         val speciesField = JTextField()
         val featuresField = JTextField()
+        // Collect enclosure requirements for resource matching
+        val enclosureTypeField = JTextField()
+        val spaceField = JTextField()
         val availableBox = JCheckBox("Available", true)
 
-        val form = JPanel(GridLayout(7, 2, 10, 10))
+        val form = JPanel(GridLayout(9, 2, 10, 10))
         form.border = BorderFactory.createTitledBorder(
             "Facility Details"
         )
-
         addField(form, "Facility ID:", idField)
         addField(form, "Facility Name:", nameField)
         addField(form, "Location:", locationField)
         addField(form, "Capacity:", capacityField)
         addField(form, "Suitable Species:", speciesField)
         addField(form, "Available Facilities:", featuresField)
+        // Allow users to enter enclosure type and physical space
+        addField(form, "Enclosure Type:", enclosureTypeField)
+        addField(form, "Physical Space (m²):", spaceField)
 
         form.add(JLabel("Facility Availability:"))
         form.add(availableBox)
@@ -559,17 +657,21 @@ class RescueManagementGUI : JFrame() {
         val clear = JButton("Clear Fields")
 
         val panel = makePanel(
-            form,
-            buttons(save, edit, delete, clear),
-            facilityTable
+            form, buttons(save, edit, delete, clear), facilityTable
         )
 
         fun clearFields() {
+            // Clear all facility input fields
             listOf(
-                idField, nameField, locationField,
-                capacityField, speciesField, featuresField
+                idField,
+                nameField,
+                locationField,
+                capacityField,
+                speciesField,
+                featuresField,
+                enclosureTypeField,
+                spaceField
             ).forEach { it.text = "" }
-
             availableBox.isSelected = true
             facilityTable.clearSelection()
         }
@@ -586,7 +688,10 @@ class RescueManagementGUI : JFrame() {
                         facility.capacity,
                         facility.suitableSpecies.joinToString(", "),
                         facility.availableFacilities.joinToString(", "),
-                        facility.available
+                        facility.available,
+                        // Display enclosure details in the facility table
+                        facility.enclosureType,
+                        facility.space
                     )
                 )
             }
@@ -598,15 +703,12 @@ class RescueManagementGUI : JFrame() {
             val location = locationField.text.trim()
             val capacity = capacityField.text.trim().toIntOrNull()
             val species = commaList(speciesField.text)
+            // Read enclosure details entered by the user
+            val enclosureType = enclosureTypeField.text.trim()
+            val space = spaceField.text.trim().toDoubleOrNull()
             val features = commaList(featuresField.text)
 
-            if (
-                id == null || id <= 0 ||
-                name.isBlank() ||
-                location.isBlank() ||
-                capacity == null || capacity <= 0 ||
-                species.isEmpty()
-            ) {
+            if (id == null || id <= 0 || name.isBlank() || location.isBlank() || capacity == null || capacity <= 0 || species.isEmpty() || enclosureType.isBlank() || space == null || !space.isFinite() || space <= 0.0) {
                 showMessage("Please enter valid facility details.")
                 return null
             }
@@ -618,7 +720,9 @@ class RescueManagementGUI : JFrame() {
                 capacity = capacity,
                 suitableSpecies = species,
                 available = availableBox.isSelected,
-                availableFacilities = features
+                availableFacilities = features,
+                enclosureType = enclosureType,
+                space = space
             )
         }
 
@@ -633,17 +737,17 @@ class RescueManagementGUI : JFrame() {
                 nameField.text = facility.name
                 locationField.text = facility.location
                 capacityField.text = facility.capacity.toString()
-                speciesField.text =
-                    facility.suitableSpecies.joinToString(", ")
-                featuresField.text =
-                    facility.availableFacilities.joinToString(", ")
+                speciesField.text = facility.suitableSpecies.joinToString(", ")
+                featuresField.text = facility.availableFacilities.joinToString(", ")
                 availableBox.isSelected = facility.available
+                //Display saved enlcosure details when a facility is selected
+                enclosureTypeField.text = facility.enclosureType
+                spaceField.text = facility.space.toString()
             }
         }
 
         save.addActionListener {
-            val facility = readFacility()
-                ?: return@addActionListener
+            val facility = readFacility() ?: return@addActionListener
 
             if (facilities.any {
                     it.facilityId == facility.facilityId
@@ -674,31 +778,25 @@ class RescueManagementGUI : JFrame() {
 
             if (previous.currentAnimals > 0) {
                 showMessage(
-                    "Cannot edit a facility with active allocations. " +
-                            "Cancel the allocations first."
+                    "Cannot edit a facility with active allocations. " + "Cancel the allocations first."
                 )
                 return@addActionListener
             }
 
-            val updated = readFacility()
-                ?: return@addActionListener
+            val updated = readFacility() ?: return@addActionListener
 
             if (facilities.withIndex().any {
-                    it.index != row &&
-                            it.value.facilityId == updated.facilityId
+                    it.index != row && it.value.facilityId == updated.facilityId
                 }) {
                 showMessage("Facility ID already exists.")
                 return@addActionListener
             }
 
-            val referenced = animalAdmissionManager
-                .getAllocations()
-                .any { it.facility === previous }
+            val referenced = animalAdmissionManager.getAllocations().any { it.facility === previous }
 
             if (referenced) {
                 showMessage(
-                    "This facility has allocation history. " +
-                            "Editing is restricted to preserve references."
+                    "This facility has allocation history. " + "Editing is restricted to preserve references."
                 )
                 return@addActionListener
             }
@@ -722,9 +820,7 @@ class RescueManagementGUI : JFrame() {
             val row = facilityTable.convertRowIndexToModel(selected)
             val facility = facilities[row]
 
-            val referenced = animalAdmissionManager
-                .getAllocations()
-                .any { it.facility === facility }
+            val referenced = animalAdmissionManager.getAllocations().any { it.facility === facility }
 
             if (facility.currentAnimals > 0 || referenced) {
                 showMessage(
@@ -782,9 +878,7 @@ class RescueManagementGUI : JFrame() {
         val clear = JButton("Clear Fields")
 
         val panel = makePanel(
-            form,
-            buttons(save, edit, delete, clear),
-            equipmentTable
+            form, buttons(save, edit, delete, clear), equipmentTable
         )
 
         fun clearFields() {
@@ -820,12 +914,7 @@ class RescueManagementGUI : JFrame() {
             val quantity = quantityField.text.trim().toIntOrNull()
             val location = locationField.text.trim()
 
-            if (
-                id == null || id <= 0 ||
-                type.isBlank() ||
-                quantity == null || quantity < 0 ||
-                location.isBlank()
-            ) {
+            if (id == null || id <= 0 || type.isBlank() || quantity == null || quantity < 0 || location.isBlank()) {
                 showMessage("Please enter valid equipment details.")
                 return null
             }
@@ -856,8 +945,7 @@ class RescueManagementGUI : JFrame() {
         }
 
         save.addActionListener {
-            val equipment = readEquipment()
-                ?: return@addActionListener
+            val equipment = readEquipment() ?: return@addActionListener
 
             if (equipments.any {
                     it.equipmentId == equipment.equipmentId
@@ -883,12 +971,10 @@ class RescueManagementGUI : JFrame() {
             }
 
             val row = equipmentTable.convertRowIndexToModel(selected)
-            val updated = readEquipment()
-                ?: return@addActionListener
+            val updated = readEquipment() ?: return@addActionListener
 
             if (equipments.withIndex().any {
-                    it.index != row &&
-                            it.value.equipmentId == updated.equipmentId
+                    it.index != row && it.value.equipmentId == updated.equipmentId
                 }) {
                 showMessage("Equipment ID already exists.")
                 return@addActionListener
@@ -931,18 +1017,21 @@ class RescueManagementGUI : JFrame() {
         return panel
     }
 
-    // =====================================
     // STAFF MANAGEMENT
-    // =====================================
 
     private fun createStaffPanel(): JPanel {
         val idField = JTextField()
         val nameField = JTextField()
         val roleField = JTextField()
         val qualificationsField = JTextField()
+
+        // collect staff working hours for care plan scheduling
+        val startTimeField = JTextField("09:00")
+        val endTimeField = JTextField("17:00")
+
         val availableBox = JCheckBox("Available", true)
 
-        val form = JPanel(GridLayout(5, 2, 10, 10))
+        val form = JPanel(GridLayout(7, 2, 10, 10))
         form.border = BorderFactory.createTitledBorder(
             "Staff Details"
         )
@@ -951,6 +1040,8 @@ class RescueManagementGUI : JFrame() {
         addField(form, "Staff Name:", nameField)
         addField(form, "Role:", roleField)
         addField(form, "Qualifications:", qualificationsField)
+        addField(form, "Working Start Time (HH:MM):", startTimeField)
+        addField(form, "Working End Time (HH:MM):", endTimeField)
 
         form.add(JLabel("Availability:"))
         form.add(availableBox)
@@ -961,15 +1052,17 @@ class RescueManagementGUI : JFrame() {
         val clear = JButton("Clear Fields")
 
         val panel = makePanel(
-            form,
-            buttons(save, edit, delete, clear),
-            staffTable
+            form, buttons(save, edit, delete, clear), staffTable
         )
 
         fun clearFields() {
             listOf(
                 idField, nameField, roleField, qualificationsField
             ).forEach { it.text = "" }
+
+            // Reset working hours to their default values
+            startTimeField.text = "09:00"
+            endTimeField.text = "17:00"
 
             availableBox.isSelected = true
             staffTable.clearSelection()
@@ -985,7 +1078,9 @@ class RescueManagementGUI : JFrame() {
                         staff.name,
                         staff.role,
                         staff.qualifications.joinToString(", "),
-                        staff.available
+                        staff.available,
+                        formatTime(staff.startTime),
+                        formatTime(staff.endTime)
                     )
                 )
             }
@@ -997,16 +1092,23 @@ class RescueManagementGUI : JFrame() {
             val id = idField.text.trim().toIntOrNull()
             val name = nameField.text.trim()
             val role = roleField.text.trim()
-            val qualifications =
-                commaList(qualificationsField.text)
+            val qualifications = commaList(qualificationsField.text)
 
-            if (
-                id == null || id <= 0 ||
-                name.isBlank() ||
-                role.isBlank() ||
-                qualifications.isEmpty()
-            ) {
+            // Convert working hours into minutes for scheduling
+            val startTime = parseTime(startTimeField.text)
+            val endTime = parseTime(endTimeField.text)
+
+            // Validate staff details
+            if (id == null || id <= 0 || name.isBlank() || role.isBlank() || qualifications.isEmpty()) {
                 showMessage("Please enter valid staff details.")
+                return null
+            }
+
+            // Validate working hours
+            if (startTime == null || endTime == null || startTime >= endTime) {
+                showMessage(
+                    "Please enter valid working hours in HH:mm format. " + "Start time must be before end time."
+                )
                 return null
             }
 
@@ -1015,7 +1117,9 @@ class RescueManagementGUI : JFrame() {
                 name = name,
                 role = role,
                 qualifications = qualifications,
-                available = availableBox.isSelected
+                available = availableBox.isSelected,
+                startTime = startTime,
+                endTime = endTime
             )
         }
 
@@ -1030,15 +1134,16 @@ class RescueManagementGUI : JFrame() {
                 idField.text = staff.staffId.toString()
                 nameField.text = staff.name
                 roleField.text = staff.role
-                qualificationsField.text =
-                    staff.qualifications.joinToString(", ")
+                qualificationsField.text = staff.qualifications.joinToString(", ")
                 availableBox.isSelected = staff.available
+                // Display the selected staff member's working hours
+                startTimeField.text = formatTime(staff.startTime)
+                endTimeField.text = formatTime(staff.endTime)
             }
         }
 
         save.addActionListener {
-            val staff = readStaff()
-                ?: return@addActionListener
+            val staff = readStaff() ?: return@addActionListener
 
             if (staffList.any {
                     it.staffId == staff.staffId
@@ -1064,12 +1169,10 @@ class RescueManagementGUI : JFrame() {
             }
 
             val row = staffTable.convertRowIndexToModel(selected)
-            val updated = readStaff()
-                ?: return@addActionListener
+            val updated = readStaff() ?: return@addActionListener
 
             if (staffList.withIndex().any {
-                    it.index != row &&
-                            it.value.staffId == updated.staffId
+                    it.index != row && it.value.staffId == updated.staffId
                 }) {
                 showMessage("Staff ID already exists.")
                 return@addActionListener
@@ -1108,46 +1211,321 @@ class RescueManagementGUI : JFrame() {
         clear.addActionListener {
             clearFields()
         }
-
         return panel
     }
 
-    // =====================================
+
     // CARE PLANS GUI
-    // =====================================
+
 
     private fun createCarePlansPanel(): JPanel {
+
         val panel = JPanel(BorderLayout(10, 10))
+        val service = CarePlanService()
+        val activities = mutableListOf<CareActivity>()
 
-        val title = JLabel(
-            "Animal Care Plans",
-            SwingConstants.CENTER
+        // Activity input fields
+        val activityIdField = JTextField()
+        val animalIdField = JTextField()
+        val activityNameField = JTextField()
+        val durationField = JTextField("30")
+        val earliestStartField = JTextField("09:00")
+        val latestFinishField = JTextField("17:00")
+        val skillField = JTextField()
+        val facilityField = JTextField()
+        val equipmentField = JTextField()
+        val dependenciesField = JTextField()
+        val minimumGapField = JTextField("0")
+
+        // Create the activity input form
+        val form = JPanel(GridLayout(11, 2, 5, 5))
+
+        form.border = BorderFactory.createTitledBorder(
+            "Care Activity Details"
         )
 
-        val info = JLabel(
-            "Care plans will be displayed here after generation."
+        addField(form, "Activity ID:", activityIdField)
+        addField(form, "Animal ID:", animalIdField)
+        addField(form, "Activity Name:", activityNameField)
+        addField(form, "Duration (minutes):", durationField)
+        addField(form, "Earliest Start (HH:mm):", earliestStartField)
+        addField(form, "Latest Finish (HH:mm):", latestFinishField)
+        addField(form, "Required Skill:", skillField)
+        addField(form, "Required Facility Feature:", facilityField)
+        addField(form, "Required Equipment:", equipmentField)
+        addField(form, "Dependency IDs:", dependenciesField)
+        addField(form, "Minimum Gap (minutes):", minimumGapField)
+
+        // Create the activity table
+        val activityModel = newTableModel(
+            "Activity ID", "Animal ID", "Activity", "Duration", "Earliest Start", "Latest Finish"
         )
 
-        val model = newTableModel(
-            "Animal ID",
-            "Care Type",
-            "Description",
-            "Scheduled Time",
-            "Assigned Staff",
-            "Status"
-        )
+        val activityTable = JTable(activityModel)
 
-        val table = JTable(model)
-        table.setSelectionMode(
+        activityTable.setSelectionMode(
             ListSelectionModel.SINGLE_SELECTION
         )
 
+        // Create the generated schedule table
+        val scheduleModel = newTableModel(
+            "Activity ID", "Animal ID", "Activity", "Start", "End", "Staff", "Facility", "Equipment", "Status", "Reason"
+        )
+
+        val scheduleTable = JTable(scheduleModel)
+
+        // Create action buttons
+        val addButton = JButton("Add Activity")
+        val removeButton = JButton("Remove Activity")
+        val clearButton = JButton("Clear Fields")
+        val generateButton = JButton("Generate Care Plan")
+
+        val buttonPanel = buttons(
+            addButton, removeButton, clearButton, generateButton
+        )
+
+        // Arrange the form and buttons
         val top = JPanel(BorderLayout(5, 5))
-        top.add(title, BorderLayout.NORTH)
-        top.add(info, BorderLayout.SOUTH)
+
+        top.add(form, BorderLayout.CENTER)
+        top.add(buttonPanel, BorderLayout.SOUTH)
+
+        // Display the list of care activities
+        val activityPanel = JPanel(BorderLayout())
+
+        activityPanel.border = BorderFactory.createTitledBorder("Care Activities")
+
+        activityPanel.add(
+            JScrollPane(activityTable), BorderLayout.CENTER
+        )
+
+        // Display the generated care plan
+        val schedulePanel = JPanel(BorderLayout())
+
+        schedulePanel.border = BorderFactory.createTitledBorder("Generated Care Plan")
+
+        schedulePanel.add(
+            JScrollPane(scheduleTable), BorderLayout.CENTER
+        )
+
+        val tables = JSplitPane(
+            JSplitPane.VERTICAL_SPLIT, activityPanel, schedulePanel
+        )
+
+        tables.resizeWeight = 0.4
 
         panel.add(top, BorderLayout.NORTH)
-        panel.add(JScrollPane(table), BorderLayout.CENTER)
+        panel.add(tables, BorderLayout.CENTER)
+
+        // Reset all input fields
+        fun clearFields() {
+            activityIdField.text = ""
+            animalIdField.text = ""
+            activityNameField.text = ""
+            durationField.text = "30"
+            earliestStartField.text = "09:00"
+            latestFinishField.text = "17:00"
+            skillField.text = ""
+            facilityField.text = ""
+            equipmentField.text = ""
+            dependenciesField.text = ""
+            minimumGapField.text = "0"
+
+            activityTable.clearSelection()
+        }
+
+        // Clear the activity input form
+        clearButton.addActionListener {
+            clearFields()
+        }
+
+        // Remove the selected activity
+        removeButton.addActionListener {
+
+            val selectedRow = activityTable.selectedRow
+
+            if (selectedRow == -1) {
+                showMessage("Please select an activity to remove.")
+            } else {
+
+                val modelRow = activityTable.convertRowIndexToModel(selectedRow)
+
+                activities.removeAt(modelRow)
+                activityModel.removeRow(modelRow)
+                DataStorage.saveCareActivities(activities)
+
+                // Clear outdated scheduling results
+                scheduleModel.rowCount = 0
+            }
+        }
+
+        // Validate activity details
+        addButton.addActionListener {
+
+            val activityId = activityIdField.text.trim().toIntOrNull()
+
+            val animalId = animalIdField.text.trim().toIntOrNull()
+
+            val activityName = activityNameField.text.trim()
+
+            val duration = durationField.text.trim().toIntOrNull()
+
+            val earliestStart = parseTime(earliestStartField.text)
+
+            val latestFinish = parseTime(latestFinishField.text)
+
+            val skill = skillField.text.trim()
+            val facility = facilityField.text.trim()
+
+            val minimumGap = minimumGapField.text.trim().toIntOrNull()
+
+            if (activityId == null || activityId <= 0 || animalId == null || animalId <= 0 || activityName.isBlank() || duration == null || duration <= 0 || earliestStart == null || latestFinish == null || minimumGap == null || minimumGap < 0 || skill.isBlank() || facility.isBlank()) {
+                showMessage("Please enter valid activity details.")
+                return@addActionListener
+            }
+
+            // Prevent duplicate activity IDs
+            if (activities.any { it.id() == activityId }) {
+                showMessage("Activity ID already exists.")
+                return@addActionListener
+            }
+
+            // Check whether the animal is registered
+            if (animalAdmissionManager.getRegisteredAnimals().none { it.id == animalId }) {
+                showMessage("Animal ID does not exist.")
+                return@addActionListener
+            }
+
+            // Validate the permitted activity time window
+            if (earliestStart >= latestFinish || duration > latestFinish - earliestStart) {
+                showMessage("Invalid activity time window.")
+                return@addActionListener
+            }
+
+            // Read the required equipment types
+            val requiredEquipment = commaList(equipmentField.text).map { it.lowercase(java.util.Locale.ROOT) }.toSet()
+
+// Read and validate activity dependencies
+            val dependencyValues = commaList(dependenciesField.text).map { it.toIntOrNull() }
+
+            if (dependencyValues.any {
+                    it == null || it <= 0 || it == activityId
+                }) {
+                showMessage("Please enter valid dependency IDs.")
+                return@addActionListener
+            }
+
+            val dependencies = dependencyValues.filterNotNull().toSet()
+
+            if (minimumGap > 1440) {
+                showMessage("Minimum gap cannot exceed 1440 minutes.")
+                return@addActionListener
+            }
+
+// Create a Scala care activity using the validated inputs
+            val activity = CareActivity(
+                activityId,
+                animalId,
+                activityName,
+                duration,
+                earliestStart,
+                latestFinish,
+                skill,
+                facility,
+                CollectionConverters.asScala(requiredEquipment).toSet(),
+                CollectionConverters.asScala(dependencies).toSet(),
+                minimumGap
+            )
+
+// Store the activity and display it in the table
+            activities.add(activity)
+            DataStorage.saveCareActivities(activities)
+
+            activityModel.addRow(
+                arrayOf<Any>(
+                    activityId, animalId, activityName, duration, formatTime(earliestStart), formatTime(latestFinish)
+                )
+            )
+
+// Clear outdated results and reset the form
+            scheduleModel.rowCount = 0
+            clearFields()
+
+            showMessage("Care activity added successfully.")
+        }
+        // Generate a care plan using the current application data
+        generateButton.addActionListener {
+
+            if (activities.isEmpty()) {
+                showMessage("Please add at least one care activity.")
+                return@addActionListener
+            }
+
+            val result = service.generateCarePlan(
+                animalAdmissionManager.getRegisteredAnimals(),
+                activities,
+                staffList,
+                facilities,
+                equipments
+            )
+
+            scheduleModel.rowCount = 0
+
+            val scheduled = CollectionConverters.asJava(
+                result.scheduled()
+            ).sortedBy { it.startTime() }
+
+            val unscheduled = CollectionConverters.asJava(
+                result.unscheduled()
+            )
+
+            // Display successfully scheduled activities
+            scheduled.forEach { entry ->
+
+                val equipmentDetails = CollectionConverters
+                    .asJava(entry.equipment())
+                    .joinToString(", ") { it.equipmentType() }
+
+                scheduleModel.addRow(
+                    arrayOf<Any>(
+                        entry.activity().id(),
+                        entry.activity().animalId(),
+                        entry.activity().name(),
+                        formatTime(entry.startTime()),
+                        formatTime(entry.endTime()),
+                        entry.staff().name(),
+                        entry.facility().name(),
+                        equipmentDetails,
+                        "Scheduled",
+                        ""
+                    )
+                )
+            }
+
+            // Display activities that could not be scheduled
+            unscheduled.forEach { entry ->
+                scheduleModel.addRow(
+                    arrayOf<Any>(
+                        entry.activity().id(),
+                        entry.activity().animalId(),
+                        entry.activity().name(),
+                        "-",
+                        "-",
+                        "-",
+                        "-",
+                        "-",
+                        "Unscheduled",
+                        entry.reason()
+                    )
+                )
+            }
+
+            showMessage(
+                "Care plan generated.\n" +
+                        "Scheduled activities: ${scheduled.size}\n" +
+                        "Unscheduled activities: ${unscheduled.size}"
+            )
+        }
 
         return panel
     }

@@ -2,6 +2,7 @@
 package org.example
 
 import java.io.File
+import scala.jdk.javaapi.CollectionConverters
 
 object DataStorage{
 
@@ -22,7 +23,10 @@ object DataStorage{
                     facility.suitableSpecies.joinToString(";"),
                     facility.available.toString(),
                     facility.availableFacilities.joinToString(";"),
-                    facility.currentAnimals.toString()
+                    facility.currentAnimals.toString(),
+                    // Save enclosure type and physical space for resource matching
+                    facility.enclosureType,
+                    facility.space.toString()
 
                 ).joinToString("|")
             }
@@ -52,7 +56,11 @@ object DataStorage{
                 capacity = parts[3].toInt(),
                 suitableSpecies = parts[4].split(";"),
                 available = parts[5].toBoolean(),
-                availableFacilities = parts[6].split(";").filter { it.isNotEmpty() }
+                availableFacilities = parts[6].split(";").filter { it.isNotEmpty() },
+
+// Load enclosure type and physical space for resource matching
+                enclosureType = parts.getOrNull(8) ?: "",
+                space = parts.getOrNull(9)?.toDoubleOrNull() ?: 0.0
 
             )
             facility.currentAnimals = parts[7].toInt()
@@ -105,14 +113,14 @@ object DataStorage{
         }
         return equipments
     }
-    //saving staff to text file
-    fun saveStaff(staffList: List<Staff>){
+    // Saving staff details and working hours to a text file
+    fun saveStaff(staffList: List<Staff>) {
         folder.mkdirs()
 
         val file = File(folder, "staff.txt")
 
         file.writeText(
-            staffList.joinToString("\n") {staff ->
+            staffList.joinToString("\n") { staff ->
                 listOf(
                     staff.staffId.toString(),
                     staff.name,
@@ -120,33 +128,123 @@ object DataStorage{
                     staff.qualifications.joinToString(";"),
                     staff.available.toString(),
 
+                    // Save staff working hours for care plan scheduling
+                    staff.startTime.toString(),
+                    staff.endTime.toString()
 
                 ).joinToString("|")
             }
         )
     }
 
-    //loading staff to text file
-    fun loadStaff(): MutableList<Staff>{
+    // Loading staff details and working hours from a text file
+    fun loadStaff(): MutableList<Staff> {
         val file = File(folder, "staff.txt")
 
-        if (!file.exists()){
+        if (!file.exists()) {
             return mutableListOf()
         }
+
         val staffList = mutableListOf<Staff>()
 
         file.forEachLine { line ->
             val parts = line.split("|")
+
             val staff = Staff(
                 staffId = parts[0].toInt(),
                 name = parts[1],
                 role = parts[2],
                 qualifications = parts[3].split(";"),
-                available = parts[4].toBoolean()
+                available = parts[4].toBoolean(),
+
+                // Load working hours and support older staff records
+                startTime = parts.getOrNull(5)?.toIntOrNull() ?: 540,
+                endTime = parts.getOrNull(6)?.toIntOrNull() ?: 1020
             )
+
             staffList.add(staff)
         }
+
         return staffList
     }
+    // Save care activity requirements to a text file
+    fun saveCareActivities(activities: List<CareActivity>) {
 
-}
+        folder.mkdirs()
+
+        val file = File(folder, "care_activities.txt")
+
+        file.writeText(
+            activities.joinToString("\n") { activity ->
+
+                listOf(
+                    activity.id().toString(),
+                    activity.animalId().toString(),
+                    activity.name(),
+                    activity.duration().toString(),
+                    activity.earliestStart().toString(),
+                    activity.latestFinish().toString(),
+                    activity.requiredSkill(),
+                    activity.requiredFacility(),
+
+                    CollectionConverters
+                        .asJava(activity.requiredEquipment())
+                        .joinToString(";"),
+
+                    CollectionConverters
+                        .asJava(activity.dependencies())
+                        .joinToString(";"),
+
+                    activity.minimumGap().toString()
+
+                ).joinToString("|")
+            }
+        )
+    }
+        // Load saved care activities from the text file
+        fun loadCareActivities(): MutableList<CareActivity> {
+
+            val file = File(folder, "care_activities.txt")
+            val activities = mutableListOf<CareActivity>()
+
+            if (!file.exists()) {
+                return activities
+            }
+
+            file.forEachLine { line ->
+
+                val parts = line.split("|")
+
+                if (parts.size == 11) {
+
+                    val requiredEquipment = parts[8]
+                        .split(";")
+                        .filter { it.isNotBlank() }
+                        .toSet()
+
+                    val dependencies = parts[9]
+                        .split(";")
+                        .mapNotNull { it.toIntOrNull() }
+                        .toSet()
+
+                    val activity = CareActivity(
+                        parts[0].toInt(),
+                        parts[1].toInt(),
+                        parts[2],
+                        parts[3].toInt(),
+                        parts[4].toInt(),
+                        parts[5].toInt(),
+                        parts[6],
+                        parts[7],
+                        CollectionConverters.asScala(requiredEquipment).toSet(),
+                        CollectionConverters.asScala(dependencies).toSet(),
+                        parts[10].toInt()
+                    )
+
+                    activities.add(activity)
+                }
+            }
+
+            return activities
+        }
+    }
