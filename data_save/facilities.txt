@@ -1,3 +1,4 @@
 600|Small Mamal Care Unit|London|5|Hedgehog;Rabbit|true|Treatment Room;Feeding Area|0|Rehabilitation|20.0
 601|Avian Rehabilitation Centre|Building B|5|Owl|true|Exercise Area;Feeding Area;Examination Area|0|Aviary|50.0
 602|Veterniary Treatment Centre|Building C|8|Fox;Hedgehog;Owl;Rabbit|true|Treatment Room;Examination Area|0|Clinical|40.0
+547|Test Wildlife Centre|London|10|Fox|true|5|1|Outdoor|50.0
