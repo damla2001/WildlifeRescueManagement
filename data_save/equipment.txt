@@ -1,2 +1,7 @@
-4|bandage|3|london|true
-5|medical needle|8|cutty sark|true
+11|Veterinary First Aid Kit|2|Treatment Room|true
+12|Digital Thermometer|1|Treatment Room|true
+13|Animal Weighing Scale|1|Tratment Room|true
+14|Wound Dressing Kit|3|Treatment Kit|true
+15|Animal Transport Carrier|2|Rehabilitation Centre|true
+16|Protective Gloves|10|Treatment Room|true
+17|Feeding Bowl|20|Treatment Room|true
