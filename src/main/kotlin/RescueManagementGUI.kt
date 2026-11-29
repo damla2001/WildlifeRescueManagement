@@ -88,6 +88,7 @@ class RescueManagementGUI : JFrame() {
     private val staffList = DataStorage.loadStaff()
 
     private fun persistTaskC() {
+        DataStorage.saveNextAnimalId(nextAnimalId)
         TaskCPersistence.save(rescueCases, animalAdmissionManager)
         DataStorage.saveFacilities(facilities)
     }
@@ -121,8 +122,19 @@ class RescueManagementGUI : JFrame() {
                 rescueCase.status, rescueCase.additionalNotes
             )
         })
-        nextAnimalId = (animalAdmissionManager.getRegisteredAnimals()
-            .maxOfOrNull { it.id } ?: 0) + 1
+        // Prevent deleted animal IDs from being reused
+        val calculatedNextId = (
+                animalAdmissionManager.getRegisteredAnimals()
+                    .maxOfOrNull { it.id } ?: 0
+                ) + 1
+
+        nextAnimalId = maxOf(
+            calculatedNextId,
+            DataStorage.loadNextAnimalId()
+        )
+
+        DataStorage.saveNextAnimalId(nextAnimalId)
+
         refreshCaseTable()
 
         title = "Wildlife Rescue Management System"
@@ -572,9 +584,67 @@ class RescueManagementGUI : JFrame() {
                 return@addActionListener
             }
 
-            showMessage(
-                "Deleting a rescue case is disabled until " + "animal registration cleanup is implemented. " + "This prevents orphaned animal records."
+            // Check for linked care activities
+            val animalIds = rescueCase.animals.map { it.id }.toSet()
+
+            val linkedActivities = DataStorage.loadCareActivities()
+                .any { it.animalId() in animalIds }
+
+            if (linkedActivities) {
+                showMessage(
+                    "Please remove the linked care activities before deleting this case."
+                )
+                return@addActionListener
+            }
+
+// Check for saved resource matching requirements
+            val savedRequirements = DataStorage.loadMatchingRequirements()
+            val matchingAnimalId = savedRequirements.firstOrNull()?.toIntOrNull()
+
+            if (matchingAnimalId in animalIds) {
+                showMessage(
+                    "Please clear the saved resource matching requirements before deleting this case."
+                )
+                return@addActionListener
+            }
+
+// Validate deletion before removing any records
+            try {
+                animalAdmissionManager.validateRescueCaseDeletion(
+                    rescueCase.caseReference
+                )
+            } catch (e: IllegalArgumentException) {
+                showMessage(e.message ?: "This rescue case cannot be deleted.")
+                return@addActionListener
+            }
+
+            // Ask for confirmation before deleting the case
+            if (!confirmDeletion(
+                    "Are you sure you want to delete this rescue case " +
+                            "and its registered animals?"
+                )
+            ) {
+                return@addActionListener
+            }
+
+// Remove the case and its associated animal records
+            animalAdmissionManager.deleteRescueCase(
+                rescueCase.caseReference
             )
+
+            rescueCases.removeAt(row)
+            cases.removeAt(row)
+
+// Save the updated records
+            val saved = persistTaskCOrWarn()
+
+// Refresh the rescue case table
+            refreshCaseTable()
+            clearCaseFields()
+
+            if (saved) {
+                showMessage("Rescue case deleted successfully!")
+            }
         }
 
         clear.addActionListener {

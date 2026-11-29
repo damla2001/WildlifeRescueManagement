@@ -103,6 +103,52 @@ class AnimalAdmissionManager {
         allocation.cancelAllocation()
     }
 
+    // Validate a rescue case before deletion
+    fun validateRescueCaseDeletion(caseReference: String) {
+        val rescueCase = rescueCases[caseReference]
+            ?: throw IllegalArgumentException("Rescue case not found")
+
+        val animalIds = rescueCase.animals.map { it.id }.toSet()
+
+        require(allocations.values.none { it.animal.id in animalIds }) {
+            "Cannot delete a rescue case with allocation history."
+        }
+
+        require(rescueCases.values.none { otherCase ->
+            otherCase.caseReference != caseReference &&
+                    otherCase.animals.any { it.id in animalIds }
+        }) {
+            "Animals are linked to another rescue case."
+        }
+
+        require(registeredAnimals.values.none {
+            it.id !in animalIds &&
+                    it.rehabilitationCaseReference == caseReference
+        }) {
+            "This rescue case is referenced by another animal."
+        }
+    }
+
+    // Delete a rescue case and its linked animal records
+    fun deleteRescueCase(caseReference: String) {
+
+        // Validate the case before removing records
+        validateRescueCaseDeletion(caseReference)
+
+        val rescueCase = rescueCases[caseReference]
+            ?: throw IllegalArgumentException("Rescue case not found")
+
+        val animalIds = rescueCase.animals.map { it.id }
+
+        // Remove the linked animal records
+        animalIds.forEach { animalId ->
+            registeredAnimals.remove(animalId)
+        }
+
+        // Remove the rescue case
+        rescueCases.remove(caseReference)
+    }
+
     // Get all registered animals
     fun getRegisteredAnimals(): List<Animal> {
         return registeredAnimals.values.toList()

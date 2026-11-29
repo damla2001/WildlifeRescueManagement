@@ -314,4 +314,32 @@ object DataStorage {
             file.delete()
         }
     }
+    // Save the next available animal ID
+    fun saveNextAnimalId(nextId: Int) {
+        require(nextId > 0) {
+            "Animal ID must be greater than zero."
+        }
+
+        folder.mkdirs()
+
+        val file = File(folder, "next_animal_id.txt")
+        file.writeText(nextId.toString())
+    }
+
+    // Load the next available animal ID
+    fun loadNextAnimalId(): Int {
+        val file = File(folder, "next_animal_id.txt")
+
+        if (!file.exists()) {
+            return 1
+        }
+
+        val nextId = file.readText().trim().toInt()
+
+        require(nextId > 0) {
+            "Invalid saved animal ID."
+        }
+
+        return nextId
+    }
 }
