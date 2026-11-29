@@ -56,7 +56,9 @@ class RescueManagementGUI : JFrame() {
     }
 
     private val caseTableModel = newTableModel(
-        "Case Reference", "Date", "Location", "Species", "Animals", "Condition", "Status"
+        "Case Reference", "Date", "Location",
+        "Species", "Animals", "Condition", "Status",
+        "Animal IDs"
     )
 
     private val caseTable = JTable(caseTableModel)
@@ -638,7 +640,10 @@ class RescueManagementGUI : JFrame() {
                     record.species,
                     rescueCases[index].getAnimalCount(),
                     record.condition,
-                    record.status
+                    record.status,
+                    rescueCases[index].animals.joinToString(", ") {
+                        it.id.toString()
+                    }
                 )
             )
         }
@@ -700,7 +705,25 @@ class RescueManagementGUI : JFrame() {
         val panel = makePanel(
             form, buttons(save, edit, delete, clear), facilityTable
         )
+        val showUnavailable = JCheckBox("Show unavailable facilities", false)
 
+        val sorter = javax.swing.table.TableRowSorter(facilityTableModel)
+        facilityTable.rowSorter = sorter
+
+        fun updateFacilityFilter() {
+            sorter.rowFilter = if (showUnavailable.isSelected) {
+                null
+            } else {
+                RowFilter.regexFilter<DefaultTableModel, Int>("^true$", 6)
+            }
+        }
+
+        showUnavailable.addActionListener {
+            updateFacilityFilter()
+        }
+
+        panel.add(showUnavailable, BorderLayout.SOUTH)
+        updateFacilityFilter()
         fun clearFields() {
             // Clear all facility input fields
             listOf(
@@ -861,15 +884,34 @@ class RescueManagementGUI : JFrame() {
             val row = facilityTable.convertRowIndexToModel(selected)
             val facility = facilities[row]
 
-            val referenced = animalAdmissionManager.getAllocations().any { it.facility === facility }
+            val relatedAllocations = animalAdmissionManager
+                .getAllocations()
+                .filter { it.facility.facilityId == facility.facilityId }
 
-            if (facility.currentAnimals > 0 || referenced) {
+            if (facility.currentAnimals > 0 ||
+                relatedAllocations.any { it.active }) {
+
                 showMessage(
-                    "Cannot delete a facility referenced by allocations."
+                    "Cannot delete a facility with active allocations. " +
+                            "Cancel the allocations first."
                 )
                 return@addActionListener
             }
 
+            if (relatedAllocations.isNotEmpty()) {
+                if (confirmDeletion(
+                        "This facility has allocation history. " +
+                                "Would you like to deactivate it instead?"
+                    )
+                ) {
+                    facility.available = false
+                    DataStorage.saveFacilities(facilities)
+                    refresh()
+                    clearFields()
+                    showMessage("Facility deactivated successfully!")
+                }
+                return@addActionListener
+            }
             if (confirmDeletion(
                     "Are you sure you want to delete this facility?"
                 )
@@ -889,9 +931,9 @@ class RescueManagementGUI : JFrame() {
         return panel
     }
 
-    // =====================================
+
     // EQUIPMENT MANAGEMENT
-    // =====================================
+
 
     private fun createEquipmentPanel(): JPanel {
         val idField = JTextField()
